@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "factory-studio"
+description = "Delegate a task to AI agents and get a result you can verify: independent review, real test runs, isolated edits."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Denis Shubin" }]
+keywords = ["ai-agents", "code-review", "verification", "codex", "claude-code"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+]
+dependencies = []
+dynamic = ["version"]
+
+[project.scripts]
+factory-studio = "factory_studio.__main__:main"
+
+[tool.setuptools]
+packages = ["factory_studio"]
+
+[tool.setuptools.dynamic]
+version = { attr = "factory_studio.__version__" }
+
+[tool.setuptools.package-data]
+factory_studio = ["ui/*"]
