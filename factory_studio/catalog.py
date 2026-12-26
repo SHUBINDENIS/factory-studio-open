@@ -11,6 +11,7 @@ import re
 from zoneinfo import ZoneInfo
 
 from . import providers, usage, util
+from .i18n import tr
 
 ADAPTERS = {
     "codex": {"label": "Codex CLI", "pattern": r"(?:gpt-|o[1-9]|codex)[a-zA-Z0-9._-]{0,60}"},
@@ -33,7 +34,7 @@ def load(read):
     saved = read(FILE, {})
     items = {k: dict(deepcopy(v), id=k, enabled=True, custom=False) for k, v in BUILTIN.items()}
     if not isinstance(saved, dict):
-        raise ValueError("Каталог моделей повреждён")
+        raise ValueError(tr("The model catalog is damaged"))
     for key, row in saved.items():
         if key in items:
             items[key].update({k: row[k] for k in ("enabled", "model", "label") if k in row})
@@ -44,9 +45,9 @@ def load(read):
 
 def check_entry(adapter, model, label):
     if adapter not in ADAPTERS or not isinstance(model, str) or not re.fullmatch(ADAPTERS[adapter]["pattern"], model):
-        raise ValueError("Имя модели не подходит выбранной программе")
+        raise ValueError(tr("This model name does not fit the chosen program"))
     if not isinstance(label, str) or not 1 <= len(label.strip()) <= 40 or re.search(r"[\x00-\x1f<>]", label):
-        raise ValueError("Укажи название модели до 40 символов")
+        raise ValueError(tr("Give the model a name of up to 40 characters"))
 
 
 def update(read, body):
@@ -55,22 +56,22 @@ def update(read, body):
     key = body.get("model_id") or ""
     if body.get("remove") is True:
         if not items.get(key, {}).get("custom"):
-            raise ValueError("Удалить можно только добавленную модель")
+            raise ValueError(tr("Only an added model can be removed"))
         saved.pop(key)
         return saved
     if key and key not in items:
-        raise ValueError("Модель не найдена в каталоге")
+        raise ValueError(tr("The model is not in the catalog"))
     current = items.get(key, {})
     adapter = current.get("adapter") or body.get("adapter")
     model, label = body.get("model", current.get("model")), body.get("label", current.get("label"))
     enabled = body.get("enabled", current.get("enabled", True))
     if type(enabled) is not bool:
-        raise ValueError("Проверь настройку модели")
+        raise ValueError(tr("Check the model settings"))
     check_entry(adapter, model, label)
     if not key:
         key = "m-" + util.sha256_text(adapter + model)[:8]
         if any(i["adapter"] == adapter and i["model"] == model for i in items.values()):
-            raise ValueError("Такая модель уже есть в каталоге")
+            raise ValueError(tr("This model is already in the catalog"))
     row = dict(enabled=enabled, model=model, label=label.strip())
     if key not in BUILTIN:
         row["adapter"] = adapter

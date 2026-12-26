@@ -8,7 +8,7 @@ import shlex
 import sys
 from unittest.mock import patch
 
-NOTICE = "Демонстрация: модели отключены, ответы заготовлены заранее. Тесты запускаются по-настоящему."
+NOTICE = "Demo: the models are off and their answers are prepared in advance. The tests run for real."
 
 
 @contextmanager

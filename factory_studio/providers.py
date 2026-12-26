@@ -18,6 +18,7 @@ import time
 
 from . import places, procs, usage
 from .util import Blocked, ModelMismatch, ProviderTimeout, atomic_write_json, is_limit_message, redact_secrets
+from .i18n import tr
 
 CODEX_APP = Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex")
 STAGE_TIMEOUT = 3600
@@ -28,13 +29,13 @@ def executable(adapter):
     chosen = os.environ.get("FACTORY_" + adapter.upper())
     if chosen:
         if not os.access(chosen, os.X_OK):
-            raise Blocked(f"Программа из FACTORY_{adapter.upper()} не найдена")
+            raise Blocked(tr("The program from FACTORY_{0} was not found", adapter.upper()))
         return chosen
     found = shutil.which({"antigravity": "agy"}.get(adapter, adapter))
     if not found and adapter == "codex" and sys.platform == "darwin" and os.access(CODEX_APP, os.X_OK):
         found = str(CODEX_APP)
     if not found:
-        raise Blocked({"codex": "Codex CLI не установлен", "claude": "Claude Code не установлен", "antigravity": "Antigravity CLI не установлен"}[adapter])
+        raise Blocked({"codex": tr("Codex CLI is not installed"), "claude": tr("Claude Code is not installed"), "antigravity": tr("Antigravity CLI is not installed")}[adapter])
     return found
 
 
@@ -53,7 +54,7 @@ def command(adapter, model, effort, web=False):
 def refuse(label, detail):
     # Warnings about the program's own options would hide the reason.
     told = [line.strip().removeprefix("Error: ") for line in str(detail).splitlines() if not line.lower().lstrip().startswith("warning")]
-    detail = redact_secrets(" ".join(" ".join(told).split()))[:300] or "причину программа не сообщила"
+    detail = redact_secrets(" ".join(" ".join(told).split()))[:300] or tr("the program gave no reason")
     if is_limit_message(detail) or usage.ACCESS.search(detail):
         raise Blocked(f"{label}: {detail}")
     raise RuntimeError(f"{label}: {detail}")
@@ -66,7 +67,7 @@ def read_codex(res, web):
     if web:
         row["web_searches"] = sum(e.get("type") == "item.completed" and (e.get("item") or {}).get("type") == "web_search" for e in usage.events(res.stdout))
         if not row["web_searches"]:
-            raise RuntimeError("Веб-поиск не подтверждён: в журнале нет завершённых запросов")
+            raise RuntimeError(tr("Web search is not confirmed: the log has no completed queries"))
     return text, row
 
 
@@ -110,17 +111,17 @@ def invoke(entry, packet, *, effort="medium", timeout=300, web=False):
     """One text call without tools. Returns (text, usage) with the requested and reported model apart."""
     adapter, started = entry["adapter"], time.monotonic()
     if web and adapter != "codex":
-        raise ValueError("Веб-поиск доступен только через Codex")
+        raise ValueError(tr("Web search works only through Codex"))
     body = json.dumps({"event": "user", "message": {"content": packet}}, ensure_ascii=False) + "\n" if adapter == "antigravity" else packet
     with tempfile.TemporaryDirectory(prefix="factory-call-") as work:
         try:
             res = procs.run(command(adapter, entry["model"], effort, web), cwd=work, input=body, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired as exc:
-            raise ProviderTimeout(f"{entry['label']}: истекло время ожидания") from exc
+            raise ProviderTimeout(tr("{0}: no answer in time", entry['label'])) from exc
     text, row = READERS[adapter](res, web)
     row.update(seconds=round(time.monotonic() - started, 2), model_requested=entry["model"], ok=True)
     if not same_model(entry["model"], row["model"]):
-        raise ModelMismatch(f"Запрошена {entry['model']}, ответила {row['model']}. Замена модели не разрешена")
+        raise ModelMismatch(tr("{0} was requested, {1} answered. Replacing the model is not allowed", entry['model'], row['model']))
     return text, row
 
 
@@ -138,9 +139,7 @@ def work(folder, audit, round_no, packet, *, entry, effort="medium", timeout=Non
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         target.write_bytes(row["data"])
     (audit / backup).mkdir(exist_ok=True)
-    prompt = ("Рабочая папка уже выбрана. Изучи непосредственно относящиеся к задаче файлы. Реализуй необходимые изменения только в этой папке, "
-              "не удаляй существующие файлы, не используй интернет, другие папки, установку пакетов или внешние действия. "
-              "Запусти локальные тесты. Итог: два коротких предложения, что сделано и что не проверено.\n" + packet)
+    prompt = (tr("The working folder is already selected. Study the files that relate to the task. Make the needed changes only in this folder, do not delete existing files, do not use the internet, other folders, package installation or external actions. Run the local tests. Finish with two short sentences: what was done and what was not checked.\n") + packet)
     cmd = [executable("codex"), "exec", "--model", entry["model"], "--effort", effort, "--web-search", "disabled", "--json", "--skip-git-repo-check", "--ephemeral",
            "--ignore-user-config", "--ignore-rules", "--sandbox", "workspace-write", "-c", 'approval_policy="never"',
            "-c", "project_doc_max_bytes=0", "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true", "-c", "sandbox_workspace_write.exclude_slash_tmp=true",

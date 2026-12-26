@@ -7,12 +7,13 @@ from __future__ import annotations
 
 
 from . import checks, edits, usage, util
+from .i18n import tr
 
-ROLE = {"spec": "Постановка", "product": "Исполнение", "review": "Ревью", "accept": "Приёмка", "apply": "Запись в папку"}
-STATUS = {"done": "завершён", "error": "ошибка", "cancelled": "отменён", "interrupted": "прерван", "waiting": "ждал подтверждения",
-          "waiting_edit": "ждал записи", "pending": "не начат"}
-APPROVAL = {"launch": "разрешено запуском", "profile": "в пределах профиля", "user": "подтверждено вручную"}
-ACTION = {"fixed": "учтено", "declined": "отклонено", "open": "без решения"}
+ROLE = {"spec": "Brief", "product": "Work", "review": "Review", "accept": "Decision", "apply": "Write to the folder"}
+STATUS = {"done": "finished", "error": "error", "cancelled": "cancelled", "interrupted": "interrupted", "waiting": "waited for permission",
+          "waiting_edit": "waited to be written", "pending": "not started"}
+APPROVAL = {"launch": "allowed at launch", "profile": "within the project's permissions", "user": "confirmed by hand"}
+ACTION = {"fixed": "addressed", "declined": "declined", "open": "unresolved"}
 
 
 def cell(value):
@@ -25,47 +26,47 @@ def table(head, rows):
 
 def model_name(job, step):
     if step["model"] in ("studio", "user"):
-        return "Factory Studio" if step["model"] == "studio" else "Текст пользователя"
+        return "Factory Studio" if step["model"] == "studio" else tr("Text from the user")
     entry, reported = job["models"][step["model"]], usage.confirmed_model(step.get("usage"))
-    return f"{entry['label']}: ответила {reported}" if reported else f"{entry['label']}: запрошена {entry['model']}, провайдер модель не назвал"
+    return tr("{0}: {1} answered", entry['label'], reported) if reported else tr("{0}: {1} was requested, the provider did not name the model", entry['label'], entry['model'])
 
 
 def markdown(job, label, stats):
     folder = bool(job["workspace_key"])
     out = [f"# {job['title']}", "", f"**{label}**" + (f". {job['reason']}" if job.get("reason") else ""), ""]
-    out += ["## Задача", "", job["task"], "", *[f"Уточнение пользователя: {r}\n" for r in job.get("requests", [])], "## Итог", "", job["result"] or "Итогового текста нет.", ""]
+    out += [tr("## Task"), "", job["task"], "", *[tr("Clarified by the user: {0}\n", r) for r in job.get("requests", [])], tr("## Result"), "", job["result"] or tr("There is no final text."), ""]
     if folder:
-        out += ["## Файлы", ""]
+        out += [tr("## Files"), ""]
         if stats:
-            words = {"new": "создан", "modified": "изменён", "deleted": "удалён"}
-            out += table(["Файл", "Что", "Строк добавлено", "Строк удалено", "SHA-256 после"],
+            words = {"new": tr("created"), "modified": tr("changed"), "deleted": tr("deleted")}
+            out += table([tr("File"), tr("Change"), tr("Lines added"), tr("Lines removed"), tr("SHA-256 after")],
                          [(r["path"], words[r["status"]], r["added"], r["removed"], (job["changes"][r["path"]]["after"] or "")[:12]) for r in stats])
-            written = "Записано в рабочую папку." if job.get("applied") else "В рабочую папку не записано, версия хранится в копии запуска."
-            out += [written + " Полный текст изменений: `changes.patch` рядом с отчётом, только локально.", ""]
+            written = tr("Written to the project folder.") if job.get("applied") else tr("Not written to the project folder, the version is kept in the working copy.")
+            out += [written + tr(" The full text of the changes is in `changes.patch` next to this report, on this computer only."), ""]
         else:
-            out += ["Изменённых файлов нет.", ""]
-        out += ["## Проверки, которые запускала Factory Studio", ""]
+            out += [tr("No files were changed."), ""]
+        out += [tr("## Checks run by Factory Studio"), ""]
         if job["checks"]:
-            before = {c["tool"]: checks.LABELS[c["status"]] for c in job["checks_before"]}
-            out += table(["Проверка", "До правок", "После правок", "Код", "Сек."],
-                         [(c["label"], before.get(c["tool"]), checks.LABELS[c["status"]], c["exit_code"], c["seconds"]) for c in job["checks"]])
+            before = {c["tool"]: tr(checks.LABELS[c["status"]]) for c in job["checks_before"]}
+            out += table([tr("What was run"), tr("Before"), tr("After"), tr("Code"), tr("Sec.")],
+                         [(tr(c["label"]), before.get(c["tool"]), tr(checks.LABELS[c["status"]]), c["exit_code"], c["seconds"]) for c in job["checks"]])
         else:
-            out += ["Не запускались. Вывод ниже опирается только на мнение моделей.", ""]
-    out += ["## Замечания ревью и решения", ""]
+            out += [tr("Not run. The conclusion rests only on the models' opinion."), ""]
+    out += [tr("## Review findings and answers"), ""]
     if job["findings"]:
-        out += table(["№", "Важность", "Замечание", "Решение", "Причина"],
-                     [(f["id"], f["severity"], f["problem"], ACTION[f["action"]], f["why"]) for f in job["findings"]])
+        out += table([tr("No."), tr("Severity"), tr("Finding"), tr("Answer"), tr("Reason")],
+                     [(f["id"], f["severity"], f["problem"], tr(ACTION[f["action"]]), f["why"]) for f in job["findings"]])
     else:
-        out += ["Замечаний со структурой нет.", ""]
-    out += ["## Ход работы", ""]
-    out += table(["Раунд", "Этап", "Модель", "Состояние", "Передача", "Сек.", "Токены"],
-                 [(s["round"] + 1, ROLE.get(s["role"], s["role"]), model_name(job, s), STATUS.get(s["status"], s["status"]),
-                   APPROVAL.get(s.get("approval")), (s.get("usage") or {}).get("seconds"), (s.get("usage") or {}).get("tokens")) for s in job["steps"]])
+        out += [tr("There are no structured findings."), ""]
+    out += [tr("## Work log"), ""]
+    out += table([tr("Round"), tr("Stage"), tr("Model"), tr("State"), tr("Transfer"), tr("Sec."), tr("Tokens")],
+                 [(s["round"] + 1, tr(ROLE.get(s["role"], s["role"])), model_name(job, s), tr(STATUS.get(s["status"], s["status"])),
+                   tr(APPROVAL.get(s.get("approval"), "")), (s.get("usage") or {}).get("seconds"), (s.get("usage") or {}).get("tokens")) for s in job["steps"]])
     overruled = [s["overruled"] for s in job["steps"] if s.get("overruled")]
     if overruled or job["notes"]:
-        out += ["## Что важно знать", "", *[f"- {x}" for x in [*overruled, *job["notes"]]], ""]
-    out += ["## Разрешения запуска", "", *[f"- {a}: {b}" for a, b in job["consent"]["rows"]], f"- Режим: {job['mode']}", ""]
-    out += [f"Запуск `{job['id']}`, закончен {job['finished']}. Полные ответы моделей хранятся в истории Studio.", ""]
+        out += [tr("## Worth knowing"), "", *[f"- {x}" for x in [*overruled, *job["notes"]]], ""]
+    out += [tr("## Permissions of this task"), "", *[f"- {a}: {b}" for a, b in job["consent"]["rows"]], tr("- Mode: {0}", job['mode']), ""]
+    out += [tr("Task `{0}`, finished {1}. Full model answers are kept in the Studio history.", job['id'], job['finished']), ""]
     return "\n".join(out)
 
 
@@ -75,7 +76,7 @@ def write(root, job, tree, audit):
     folder = root / job["id"]
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     chunks, stats = edits.diff(tree, audit, job["changes"]) if job["changes"] else ([], [])
-    text = util.redact_secrets(checks.public_paths(markdown(job, OUTCOMES[outcome(job)][0], stats)))
+    text = util.redact_secrets(checks.public_paths(markdown(job, tr(OUTCOMES[outcome(job)][0]), stats)))
     util.atomic_write_text(folder / "report.md", text)
     names = ["report.md", "manifest.json"]
     if chunks:

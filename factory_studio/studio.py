@@ -12,21 +12,23 @@ import sys
 import threading
 
 from . import catalog, checks, places, profiles, providers, publish, runner, usage, util
+from .i18n import LANGUAGES, current, tr, use
 
-SAMPLE_TASK = "Почини падающие тесты: найди и исправь ошибку в dates.py. Тесты не меняй."
+SAMPLE_TASK = "Fix the failing tests: find and correct the mistake in dates.py. Do not change the tests."
+BUILTIN = {"default": "No folder", "sample": "Example"}
 SAMPLE = {
-    "dates.py": '''"""Даты для месячных отчётов."""
+    "dates.py": '''"""Dates for monthly reports."""
 from datetime import date
 
 
 def last_day(year, month):
-    """Последний день месяца."""
+    """The last day of the month."""
     days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
     return date(year, month, days[month - 1])
 
 
 def next_report(day):
-    """Дата следующего отчёта: последний день следующего месяца."""
+    """Date of the next report: the last day of the following month."""
     return last_day(day.year, day.month + 1)
 ''',
     "test_dates.py": '''from datetime import date
@@ -63,7 +65,7 @@ def owner(root):
                 import fcntl
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise RuntimeError("Эту папку данных уже использует другая Factory Studio") from exc
+            raise RuntimeError(tr("Another Factory Studio already uses this data folder")) from exc
         yield
 
 
@@ -85,6 +87,10 @@ class Studio:
         self.jobs, self.worker_threads, self.publishing = {}, set(), set()
         self.draining = self.history_damaged = False
         self.engine = runner.Engine(self)
+        chosen = self.read("settings.json", {}).get("language")
+        self.language_chosen = chosen in LANGUAGES
+        if self.language_chosen:
+            use(chosen)
         if "default" not in profiles.load(self.read):
             self.first_profile()
         for path in sorted(self.root.glob("job-*.json")):
@@ -119,7 +125,7 @@ class Studio:
             return None
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        raise ValueError("Квитанция запуска повреждена. Запрос не повторён")
+        raise ValueError(tr("The launch receipt is damaged. The request was not repeated"))
 
     def reserve_start(self, key, job_id, digest):
         """The receipt reaches the disk before any model is called."""
@@ -137,17 +143,17 @@ class Studio:
         if key is None:
             return None, None, None
         if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key):
-            raise ValueError("Некорректный ключ запуска")
+            raise ValueError(tr("Invalid launch key"))
         digest = util.sha256_text(json.dumps({k: v for k, v in body.items() if k != "request_id"}, ensure_ascii=True, sort_keys=True))
         row = self.receipt(key)
         if row is None:
             if self.history_damaged:
-                raise ValueError("Часть истории не читается, безопасный запуск пока недоступен. Проверь файлы job-*.json в папке данных")
+                raise ValueError(tr("Part of the history cannot be read, so a safe launch is not possible yet. Check the job-*.json files in the data folder"))
             return key, digest, None
         if row["digest"] != digest:
-            raise ValueError("Ключ запуска уже использован для другого запроса")
+            raise ValueError(tr("The launch key was already used for another request"))
         if row["job_id"] not in self.jobs:
-            raise ValueError("Квитанция есть, но задача недоступна. Запрос не повторён")
+            raise ValueError(tr("The receipt exists, but the task is not available. The request was not repeated"))
         return key, digest, self.jobs[row["job_id"]]
 
     # ---------- settings ----------
@@ -162,7 +168,7 @@ class Studio:
         """Resolve a project folder by its key. The browser never sends a path to work in."""
         row = places.load(self.read).get(key)
         if not row:
-            raise ValueError("Папка проекта не подключена")
+            raise ValueError(tr("The project folder is not connected"))
         return places.check(row["path"])
 
     def add_folder(self, path):
@@ -179,28 +185,31 @@ class Studio:
         """Usable before any setup: answers without a folder, checked by another model when there is one."""
         ready = {a for a in catalog.ADAPTERS if catalog.cli_present(a)}
         team = "codex-claude" if {"codex", "claude"} <= ready or not ready & {"codex", "claude"} else "claude" if "claude" in ready else "codex"
-        self.store_profile("default", profiles.normalize(dict(name="Без папки", team=profiles.TEAMS[team], share="text"), self.catalog(), {}))
+        self.store_profile("default", profiles.normalize(dict(name=BUILTIN["default"], team=profiles.TEAMS[team], share="text"), self.catalog(), {}))
 
     def sample(self):
         """A tiny broken project for the first real run: two of its four tests fail."""
-        folder = self.root / "sample" / "Пример"
+        folder = self.root / "sample" / tr("Example")
         if not folder.is_dir():
             folder.mkdir(parents=True)
             for name, text in SAMPLE.items():
-                (folder / name).write_text(text, encoding="utf-8")
-        util.atomic_write_json(self.root / places.FILE, dict(places.load(self.read), sample=dict(name="Пример", path=str(folder))))
+                (folder / name).write_text(tr(text), encoding="utf-8")
+        util.atomic_write_json(self.root / places.FILE, dict(places.load(self.read), sample=dict(name=tr("Example"), path=str(folder))))
         team = profiles.load(self.read)["default"]["team"]
         if self.catalog()[team["product"]]["edits"] == "planned":
             team = profiles.TEAMS["codex-claude"]
-        self.store_profile("sample", profiles.normalize(dict(name="Пример", folder="sample", team=team, share="files", files=["*"], write=True,
+        self.store_profile("sample", profiles.normalize(dict(name=BUILTIN["sample"], folder="sample", team=team, share="files", files=["*"], write=True,
                                                              checks=["syntax", "unittest"]), self.catalog(), self.folders()))
-        return dict(self.setup(), saved="sample", task=SAMPLE_TASK)
+        return dict(self.setup(), saved="sample", task=tr(SAMPLE_TASK))
 
     def setup(self):
         """Everything the launch screen needs. Agent marks come from history, not from promises."""
         models, folders = self.catalog(), self.folders()
-        return dict(profiles=profiles.listing(profiles.load(self.read), models, folders), agents=catalog.listing(models, self.jobs.values()), folders=folders,
-                    modes=profiles.MODES, check_kinds=checks.KINDS, limits={k: dict(min=a, max=b, default=c) for k, (a, b, c) in profiles.LIMITS.items()})
+        rows = profiles.listing(profiles.load(self.read), models, folders)
+        for row in rows:
+            row["name"] = tr(BUILTIN[row["id"]]) if row["name"] == BUILTIN.get(row["id"]) else row["name"]
+        return dict(profiles=rows, agents=catalog.listing(models, self.jobs.values()), folders=folders,
+                    check_kinds={k: tr(v) for k, v in checks.KINDS.items()}, language=current(), languages=LANGUAGES, limits={k: dict(min=a, max=b, default=c) for k, (a, b, c) in profiles.LIMITS.items()})
 
     # ---------- views ----------
 
@@ -208,7 +217,7 @@ class Studio:
         code = runner.outcome(job)
         label, tone, symbol = runner.OUTCOMES[code]
         return dict({k: job[k] for k in ("id", "title", "updated", "status", "revision", "mode")}, folder=job["workspace_name"],
-                    outcome=dict(code=code, label=label, tone=tone, symbol=symbol))
+                    outcome=dict(code=code, label=tr(label), tone=tone, symbol=symbol))
 
     def detail(self, job):
         view = {k: v for k, v in deepcopy(job).items() if not k.startswith("_") and k not in ("active", "good")}
@@ -220,7 +229,7 @@ class Studio:
 
     def report(self, job):
         if not job.get("report"):
-            raise ValueError("Отчёта у этой задачи нет")
+            raise ValueError(tr("This task has no report"))
         folder = self.engine.reports / job["id"]
         text = (folder / "report.md").read_text(encoding="utf-8")
         return dict(text=text, folder=str(folder), files=job["report"]["files"], unchanged=util.sha256_text(text) == job["report"]["sha256"])
@@ -233,7 +242,7 @@ class Studio:
         except (OSError, subprocess.SubprocessError):
             shown = False
         if not shown:
-            raise ValueError(f"Открой папку вручную: {folder}")
+            raise ValueError(tr("Open the folder yourself: {0}", folder))
         return dict(opened=str(folder))
 
     # ---------- shutdown ----------
@@ -254,9 +263,9 @@ class Studio:
         with self.lock:
             job = self.job(body)
             if body.get("confirmed") is not True:
-                raise ValueError("Подтверди отправку в GitHub")
+                raise ValueError(tr("Confirm sending to GitHub"))
             if self.draining or job["id"] in self.publishing:
-                raise ValueError("Отправка уже идёт")
+                raise ValueError(tr("Sending is already in progress"))
             self.publishing.add(job["id"])
             frozen = deepcopy(job)
         try:
@@ -272,7 +281,7 @@ class Studio:
     def job(self, body):
         job = self.jobs.get(body.get("id"))
         if not job:
-            raise ValueError("Задача не найдена")
+            raise ValueError(tr("The task was not found"))
         return job
 
     def request(self, body):
@@ -287,13 +296,21 @@ class Studio:
                 return dict(cancelled=True)
         with self.lock:
             if self.draining and action in ("launch", "approve", "apply_edit", "follow", "resume"):
-                raise ValueError("Factory Studio завершает работу. Новая задача не начата")
+                raise ValueError(tr("Factory Studio is shutting down. No new task was started"))
             handler = getattr(self, "do_" + action, None) if isinstance(action, str) and re.fullmatch(r"[a-z_]{2,20}", action) else None
             if handler:
                 return handler(body)
             job = self.job(body)
             job = self.engine.act(action, job, body) or job
             return self.detail(job)
+
+    def do_language(self, body):
+        if body.get("language") not in LANGUAGES:
+            raise ValueError(tr("Invalid request"))
+        util.atomic_write_json(self.root / "settings.json", dict(language=body["language"]))
+        self.language_chosen = True
+        use(body["language"])
+        return self.setup()
 
     def do_list(self, body):
         return dict(jobs=[self.row(j) for j in sorted(self.jobs.values(), key=lambda j: j["updated"], reverse=True)], **self.setup())
@@ -311,6 +328,9 @@ class Studio:
         return dict(scan=places.scan(self.place(body.get("folder"))))
 
     def do_profile_save(self, body):
+        builtin = BUILTIN.get(body.get("id"))
+        if builtin and body.get("name") == tr(builtin):
+            body = dict(body, name=builtin)  # Stays translatable when the language changes.
         key, items = profiles.save(profiles.load(self.read), body, self.catalog(), self.folders())
         util.atomic_write_json(self.root / profiles.FILE, items)
         return dict(self.setup(), saved=key)
@@ -318,7 +338,7 @@ class Studio:
     def do_profile_delete(self, body):
         items = profiles.load(self.read)
         if body.get("id") == "default" or items.pop(body.get("id"), None) is None:
-            raise ValueError("Этот проект нельзя удалить")
+            raise ValueError(tr("This project cannot be removed"))
         util.atomic_write_json(self.root / profiles.FILE, items)
         return self.setup()
 
@@ -335,7 +355,7 @@ class Studio:
     def do_rename(self, body):
         job, name = self.job(body), " ".join(str(body.get("title") or "").split())
         if not 1 <= len(name) <= 90:
-            raise ValueError("Название: до 90 символов")
+            raise ValueError(tr("Name: up to 90 characters"))
         job["title"] = name
         self.save(job)
         return self.detail(job)

@@ -65,7 +65,7 @@ function markdown(text){
       html+="</"+tag+">";
     }else if(isTable(i-1)){
       const row=(s,tag)=>"<tr>"+cells(s).map(v=>`<${tag}>${inline(v)}</${tag}>`).join("")+"</tr>";
-      html+='<div class="table" tabindex="0" role="region" aria-label="Таблица"><table><thead>'+row(line,"th")+"</thead><tbody>";
+      html+='<div class="table" tabindex="0" role="region" aria-label="'+T("Table")+'"><table><thead>'+row(line,"th")+"</thead><tbody>";
       i++;
       while(i<lines.length&&lines[i].includes("|")&&!fence.test(lines[i]))html+=row(lines[i++],"td");
       html+="</tbody></table></div>";

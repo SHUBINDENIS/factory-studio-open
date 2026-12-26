@@ -1,9 +1,17 @@
 "use strict";
 // Turns run facts into plain sentences. No DOM here, so every phrase can be tested.
-const plural=(n,one,few,many)=>{const a=Math.abs(n)%100,b=a%10;return a>10&&a<20?many:b===1?one:b>1&&b<5?few:many};
-const count=(n,...forms)=>n+" "+plural(n,...forms);
-const agentLabel=(data,id)=>id==="studio"?"Studio":id==="user"?"Ты":data.agents?.find(a=>a.id===id)?.label||id;
-const fileList=files=>{const names=files.map(f=>f.path.split("/").at(-1));return names.slice(0,2).join(", ")+(names.length>2?" и ещё "+(names.length-2):"")};
+// English is written in the code, other languages are looked up by the English phrase.
+const words={code:"en",table:{}};
+if(typeof LANGUAGE!=="undefined")Object.assign(words,LANGUAGE);
+const T=(text,...args)=>{const found=words.table[text]??text;return args.length?found.replace(/\{(\d)\}/g,(_,i)=>args[i]):found};
+// "{0} file|{0} files": English has two forms, Russian three.
+function count(n,forms){
+  const list=T(forms).split("|"),a=Math.abs(n)%100,b=a%10;
+  const form=words.code==="ru"?(a>10&&a<20?2:b===1?0:b>1&&b<5?1:2):n===1?0:1;
+  return list[form].replace("{0}",n);
+}
+const agentLabel=(data,id)=>id==="studio"?"Studio":id==="user"?T("You"):data.agents?.find(a=>a.id===id)?.label||id;
+const fileList=files=>{const names=files.map(f=>f.path.split("/").at(-1));return names.slice(0,2).join(", ")+(names.length>2?T(" and {0} more",names.length-2):"")};
 
 // One line about tests from Studio's own runs: {text, tone, passed, total}.
 function testsLine(checks){
@@ -13,95 +21,98 @@ function testsLine(checks){
   if(known.length){
     const passed=known.reduce((s,c)=>s+c.counts[0],0),total=known.reduce((s,c)=>s+c.counts[1],0);
     const bad=rows.some(c=>["failed","timeout"].includes(c.status));
-    return {text:`${passed} из ${total}`,tone:bad?"bad":"good",passed,total};
+    return {text:T("{0} of {1}",passed,total),tone:bad?"bad":"good",passed,total};
   }
-  if(rows.some(c=>c.status==="failed"))return {text:"не прошли",tone:"bad"};
-  if(rows.some(c=>c.status==="timeout"))return {text:"не закончились вовремя",tone:"bad"};
-  if(rows.some(c=>c.status==="passed"))return {text:"прошли",tone:"good"};
+  if(rows.some(c=>c.status==="failed"))return {text:T("not passed"),tone:"bad"};
+  if(rows.some(c=>c.status==="timeout"))return {text:T("did not finish in time"),tone:"bad"};
+  if(rows.some(c=>c.status==="passed"))return {text:T("all passed"),tone:"good"};
   const why=rows.find(c=>c.status==="unavailable");
-  return {text:why?why.detail.split("\n")[0]:"тестов нет",tone:"none"};
+  return {text:why?why.detail.split("\n")[0]:T("no tests"),tone:"none"};
 }
+const locale=()=>words.code==="ru"?"ru-RU":"en-GB";
 const sameDay=(a,b)=>a.toDateString()===b.toDateString();
-const hhmm=d=>d.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
-const near=(d,now)=>sameDay(d,now)?hhmm(d):d.toLocaleDateString("ru-RU",{day:"numeric",month:"short"});
-const exact=(d,now)=>(sameDay(d,now)?"сегодня":d.toLocaleDateString("ru-RU",{day:"numeric",month:"long"}))+" в "+hhmm(d);
+const hhmm=d=>d.toLocaleTimeString(locale(),{hour:"2-digit",minute:"2-digit"});
+const dayMonth=(d,month="long")=>d.toLocaleDateString(locale(),{day:"numeric",month});
+const fullDate=d=>d.toLocaleDateString(locale(),words.code==="ru"?{}:{day:"numeric",month:"short",year:"numeric"});
+const near=(d,now)=>sameDay(d,now)?hhmm(d):dayMonth(d,"short");
+const exact=(d,now)=>sameDay(d,now)?T("today at {0}",hhmm(d)):T("on {0} at {1}",dayMonth(d),hhmm(d));
 // The short word stands next to the agent, the full sentence explains it. Both state only what was recorded.
 function agentState(a,now=new Date()){
   const at=k=>a[k]?new Date(a[k]):null,ok=at("answered_at"),bad=at("failed_at"),until=at("limit_until");
-  const before=ok?` Последний ответ ${exact(ok,now)}.`:"";
+  const before=ok?T(" The last answer came {0}.",exact(ok,now)):"";
   switch(a.state){
-    case "off":return {tone:"none",word:"выключен",full:"Выключен."};
-    case "missing":return {tone:"bad",word:"не установлен",full:"Программа не установлена."};
-    case "limit":return {tone:"bad",word:until?"лимит до "+near(until,now):"лимит",full:(until?`Лимит закончился, доступ вернётся ${exact(until,now)}.`:"Лимит закончился, срок провайдер не назвал.")+before};
-    case "retry":return {tone:"none",word:"лимит прошёл",full:"Лимит по сроку уже должен был обновиться. Studio проверит это при следующей задаче."+before};
-    case "failed":return a.kind==="denied"?{tone:"bad",word:"нет доступа",full:`Нет доступа, последняя попытка ${exact(bad,now)}.`+before,why:a.failure}:
-      {tone:"bad",word:"сбой "+near(bad,now),full:`Последний вызов не удался ${exact(bad,now)}.`+before,why:a.failure};
-    case "answered":return {tone:"good",word:"на связи",full:`На связи.${before}`};
-    case "stale":return {tone:"none",word:"ответ "+near(ok,now),full:before.trim()+" С тех пор Studio его не вызывала."};
-    default:return {tone:"none",word:"",full:"Ещё не отвечал."};
+    case "off":return {tone:"none",word:T("off"),full:T("Turned off.")};
+    case "missing":return {tone:"bad",word:T("not installed"),full:T("The program is not installed.")};
+    case "limit":return {tone:"bad",word:until?T("limit until {0}",near(until,now)):T("limit"),full:(until?T("The plan's limit is used up, access returns {0}.",exact(until,now)):T("The plan's limit is used up, the provider gave no date."))+before};
+    case "retry":return {tone:"none",word:T("limit is over"),full:T("The limit should have been renewed by now. Studio will find out with the next task.")+before};
+    case "failed":return a.kind==="denied"?{tone:"bad",word:T("no access"),full:T("No access, the last attempt was {0}.",exact(bad,now))+before,why:a.failure}:
+      {tone:"bad",word:T("failed {0}",near(bad,now)),full:T("The last call failed {0}.",exact(bad,now))+before,why:a.failure};
+    case "answered":return {tone:"good",word:T("online"),full:T("Online.")+before};
+    case "stale":return {tone:"none",word:T("answered {0}",near(ok,now)),full:before.trim()+T(" Studio has not called it since.")};
+    default:return {tone:"none",word:"",full:T("Has not answered yet.")};
   }
 }
 function doing(data,job){
   const s=job.steps.at(-1),who=s&&agentLabel(data,s.model);
-  if(job.stop)return "Останавливаю";
-  if(!s||["done","error"].includes(s.status))return job.workspace_key&&!job.steps.length?"Готовлю копию папки и запускаю тесты":"Передаю следующему";
-  if(s.status==="checking")return "Studio запускает тесты";
-  if(s.role==="product")return who+(s.round?" исправляет замечания":job.workspace_key?" работает с файлами":" готовит ответ");
-  if(s.role==="review")return who+" ищет ошибки";
-  if(s.role==="accept")return who+" сверяет замечания и принимает решение";
-  return "Studio записывает файлы";
+  if(job.stop)return T("Stopping");
+  if(!s||["done","error"].includes(s.status))return job.workspace_key&&!job.steps.length?T("Copying the folder and running the tests"):T("Handing over to the next agent");
+  if(s.status==="checking")return T("Studio is running the tests");
+  if(s.role==="product")return s.round?T("{0} is fixing the findings",who):job.workspace_key?T("{0} is working on the files",who):T("{0} is preparing an answer",who);
+  if(s.role==="review")return T("{0} is looking for mistakes",who);
+  if(s.role==="accept")return T("{0} is going through the findings and deciding",who);
+  return T("Studio is writing the files");
 }
 // The route sheet: who did what, in order. index points to the step with the full text.
 function route(data,job){
   const rows=[],add=(who,text,tone,index,at)=>rows.push({who,text,tone,index,at});
   const before=testsLine(job.checks_before);
-  if(before&&job.workspace_key)add("Studio","Тесты до правки: "+before.text,before.tone==="good"?"":before.tone,null,job.steps[0]?.started);
+  if(before&&job.workspace_key)add("Studio",T("Tests before the edit: {0}",before.text),before.tone==="good"?"":before.tone,null,job.steps[0]?.started);
   job.steps.forEach((s,i)=>{
     const who=agentLabel(data,s.model),at=s.ended||s.started;
     if(["running","checking","applying_edit","approved"].includes(s.status)){
-      if(s.status==="checking")add(who,"Правка готова: "+fileList(s.files||[]),"",i,at);
-      return add(s.status==="checking"?"Studio":who,{product:s.status==="checking"?"Запускает тесты":"Работает",review:"Ищет ошибки",accept:"Принимает решение",apply:"Записывает файлы"}[s.role],"now",i);
+      if(s.status==="checking")add(who,T("Edit is ready: {0}",fileList(s.files||[])),"",i,at);
+      return add(s.status==="checking"?"Studio":who,{product:s.status==="checking"?T("Running the tests"):T("Working"),review:T("Looking for mistakes"),accept:T("Deciding"),apply:T("Writing the files")}[s.role],"now",i);
     }
-    if(["waiting","waiting_edit"].includes(s.status))return add(who,s.status==="waiting_edit"?"Ждёт разрешения записать файлы":"Ждёт разрешения на отправку","wait",i);
-    if(s.status!=="done")return add(who,s.status==="cancelled"?"Остановлено":s.status==="interrupted"?"Прервано перезапуском":s.failure==="format"?"Ответ не по формату, повтор":"Не получилось","bad",i,at);
+    if(["waiting","waiting_edit"].includes(s.status))return add(who,s.status==="waiting_edit"?T("Waiting for permission to write the files"):T("Waiting for permission to send"),"wait",i);
+    if(s.status!=="done")return add(who,s.status==="cancelled"?T("Stopped"):s.status==="interrupted"?T("Interrupted by a restart"):s.failure==="format"?T("Answer in the wrong format, trying again"):T("Failed"),"bad",i,at);
     if(s.role==="product"){
-      if(s.model==="user")return add(who,"Текст передан на проверку","",i,at);
-      add(who,s.files?s.files.length?"Правка готова: "+fileList(s.files):"Файлы не изменены":s.round?"Ответ исправлен":"Ответ готов","",i,at);
+      if(s.model==="user")return add(who,T("Text handed over for checking"),"",i,at);
+      add(who,s.files?s.files.length?T("Edit is ready: {0}",fileList(s.files)):T("No files changed"):s.round?T("Answer corrected"):T("Answer is ready"),"",i,at);
       const tests=testsLine(s.checks);
-      if(tests)add("Studio","Тесты: "+tests.text,tests.tone==="none"?"":tests.tone,i,at);
+      if(tests)add("Studio",T("Tests: {0}",tests.text),tests.tone==="none"?"":tests.tone,i,at);
     }else if(s.role==="review"){
       const n=s.finding_ids?.length;
-      add(who,s.unstructured?"Замечания текстом":n?"Найдено: "+count(n,"замечание","замечания","замечаний"):"Ошибок не найдено",n?"wait":"good",i,at);
-    }else if(s.role==="accept")add(who,s.overruled?"Согласие отклонено: нет доказательств":s.decision==="PASS"?"Принято":"Возвращено на исправление",s.decision==="PASS"&&!s.overruled?"good":"wait",i,at);
-    else add("Studio","Записано в папку «"+job.workspace_name+"»","good",i,at);
+      add(who,s.unstructured?T("Findings as plain text"):n?T("Reported {0}",count(n,"{0} finding|{0} findings")):T("No mistakes found"),n?"wait":"good",i,at);
+    }else if(s.role==="accept")add(who,s.overruled?T("Approval rejected: no proof"):s.decision==="PASS"?T("Accepted"):T("Sent back for fixes"),s.decision==="PASS"&&!s.overruled?"good":"wait",i,at);
+    else add("Studio",T("Written to “{0}”",job.workspace_name),"good",i,at);
   });
   return rows;
 }
 // Why the result can be trusted, and what was not checked. Only facts that Studio has recorded.
 function proof(data,job){
-  const rows=[],add=(tone,title,text,extra)=>rows.push({tone,title,text,...extra});
+  const rows=[],add=(kind,tone,title,text,extra)=>rows.push({kind,tone,title,text,...extra});
   const last=role=>[...job.steps].reverse().find(s=>s.role===role&&s.status==="done");
   if(job.workspace_key){
-    const now=testsLine(job.checks),was=testsLine(job.checks_before);
-    if(now&&now.tone!=="none")add(now.tone,"Тесты",was&&was.tone!=="none"?`Было ${was.text}, стало ${now.text}`:now.text[0].toUpperCase()+now.text.slice(1),{checks:true});
-    else add("none","Тесты",now?now.text+". Решение опирается только на проверку моделью.":"В проекте тестов нет. Решение опирается только на проверку моделью.",{checks:!!job.checks?.length});
-    if(job.tests_rewritten)add("bad","Тесты изменены",`Исполнитель переписал ${job.tests_rewritten.join(", ")}. С прежними тестами код не проходит.`);
+    const now=testsLine(job.checks),was=testsLine(job.checks_before),only=T(" The decision rests only on a check by a model.");
+    if(now&&now.tone!=="none")add("tests",now.tone,T("Tests"),was&&was.tone!=="none"?T("{0} before, {1} now",was.text,now.text):now.text[0].toUpperCase()+now.text.slice(1),{checks:true});
+    else add("tests","none",T("Tests"),(now?now.text+".":T("The project has no tests."))+only,{checks:!!job.checks?.length});
+    if(job.tests_rewritten)add("rewritten","bad",T("Tests changed"),T("The model rewrote {0}. The code fails the original tests.",job.tests_rewritten.join(", ")));
   }
   const review=last("review"),product=last("product");
   if(review){
     const who=agentLabel(data,review.model),n=job.findings.length,open=job.findings.filter(f=>f.action==="open").length;
     const same=job.view.independent===false;
-    add(open?"bad":same?"none":"good","Проверка",(n?`${who}: ${count(n,"замечание","замечания","замечаний")}, ${open?"без ответа "+open:"на все есть ответ"}.`:`${who}: ошибок, меняющих результат, не найдено.`)
-      +(same?" Делала и проверяла одна модель, независимой проверки не было.":""),{findings:n>0});
-  }else if(product&&job.status!=="running")add("none","Проверка","До проверки дело не дошло.");
-  if(job.applied)add("good","Исходные файлы","Сохранены. Можно вернуть всё как было.");
-  else if(job.workspace_key&&!["running","waiting"].includes(job.status))add("none","Папка","Файлы проекта не изменены.");
+    add("review",open?"bad":same?"none":"good",T("Review"),(n?`${who}: ${count(n,"{0} finding|{0} findings")}, ${open?T("{0} unanswered",open):T("all answered")}.`:T("{0} found no mistakes that change the result.",who))
+      +(same?T(" One model did the work and checked it, there was no independent check."):""),{findings:n>0});
+  }else if(product&&job.status!=="running")add("review","none",T("Review"),T("The work did not get as far as a check."));
+  if(job.applied)add("files","good",T("Original files"),T("Kept. You can restore everything as it was."));
+  else if(job.workspace_key&&!["running","waiting"].includes(job.status))add("files","none",T("Folder"),T("The project files were not changed."));
   return rows;
 }
-function whatModelsSee(profile,scan){
-  if(!profile.folder)return "Модели увидят текст задачи и ответы друг друга.";
-  const files=profile.files[0]==="*"?(scan?"файлы проекта, "+count(scan.text,"штука","штуки","штук"):"файлы проекта"):"только "+profile.files.join(", ");
-  return {files:"Модели увидят "+files+".",text:"Проверяющая модель увидит задачу, имена файлов и итоги тестов, но не код.",none:"Перед каждой передачей другой модели Studio спросит тебя."}[profile.share]
-    +(profile.write?" Готовая правка запишется в папку сама, исходные файлы сохранятся.":" Перед записью в папку Studio покажет изменения и спросит.");
+function whatModelsSee(profile){
+  if(!profile.folder)return T("Models will see the task and each other's answers.");
+  const files=profile.files[0]==="*"?T("the project files"):T("only {0}",profile.files.join(", "));
+  return {files:T("Models will see {0}.",files),text:T("The reviewing model will see the task, file names and test results, but not the code."),none:T("Studio will ask you before anything goes to another model.")}[profile.share]
+    +(profile.write?T(" A finished edit is written to the folder automatically, the original files are kept."):T(" Studio will show the changes and ask before writing to the folder."));
 }
-if(typeof module!=="undefined")module.exports={plural,count,agentState,testsLine,doing,route,proof,whatModelsSee};
+if(typeof module!=="undefined")module.exports={words,T,count,agentState,testsLine,doing,route,proof,whatModelsSee,fullDate};

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="__FACTORY_LANGUAGE__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,21 +12,22 @@
 <link rel="stylesheet" href="/assets/main.css">
 </head>
 <body>
-<a class="skip" href="#page">К содержимому</a>
-<aside id="rail" aria-label="Задачи и агенты">
-  <div class="brand"><a href="#/">Factory Studio</a><button id="closeRail" class="plain onlyNarrow">Закрыть</button></div>
-  <a class="button main" id="newTask" href="#/">Новая задача</a>
-  <nav id="tasks" aria-label="Задачи"></nav>
-  <section id="crew" aria-label="Агенты"></section>
+<a class="skip" href="#page">{{Skip to content}}</a>
+<aside id="rail" aria-label="{{Tasks and agents}}">
+  <div class="brand"><a href="#/">Factory Studio</a><button id="closeRail" class="plain onlyNarrow">{{Close}}</button></div>
+  <a class="button main" id="newTask" href="#/">{{New task}}</a>
+  <nav id="tasks" aria-label="{{Tasks}}"></nav>
+  <section id="crew" aria-label="{{Agents}}"></section>
 </aside>
 <div id="stage">
-  <header id="bar" class="onlyNarrow"><button id="openRail" class="plain" aria-controls="rail" aria-expanded="false">Задачи</button><a href="#/">Новая задача</a></header>
+  <header id="bar" class="onlyNarrow"><button id="openRail" class="plain" aria-controls="rail" aria-expanded="false">{{Tasks}}</button><a href="#/">{{New task}}</a></header>
   <p id="serverNotice">__FACTORY_NOTICE__</p>
   <main id="page" tabindex="-1"></main>
 </div>
-<dialog id="dialog" aria-labelledby="dialogTitle"><header><h2 id="dialogTitle" tabindex="-1"></h2><button class="plain" id="dialogClose">Закрыть</button></header><div id="dialogBody"></div></dialog>
+<dialog id="dialog" aria-labelledby="dialogTitle"><header><h2 id="dialogTitle" tabindex="-1"></h2><button class="plain" id="dialogClose">{{Close}}</button></header><div id="dialogBody"></div></dialog>
 <p id="toast" role="status" hidden></p>
 <p id="live" class="unseen" role="status" aria-atomic="true"></p>
+<script src="/assets/language.js"></script>
 <script src="/assets/markdown.js"></script>
 <script src="/assets/words.js"></script>
 <script src="/assets/main.js"></script>

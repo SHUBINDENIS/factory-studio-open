@@ -4,11 +4,11 @@
 
 [Русская версия](README.ru.md)
 
-![Finished task: tests went from 2 of 4 to 4 of 4, the reviewer's remark is resolved, the change is shown](docs/result.jpg)
+![Finished task: tests went from 2 of 4 to 4 of 4, the reviewer's finding is resolved, the change is shown](docs/result.jpg)
 
 *Demo mode: the model answers are prepared, the test runs are real.*
 
-> Public beta, macOS first. The interface is in Russian for now. The code, comments and this document are in English.
+> Public beta, macOS first. The interface, the reports and the instructions for models are in English and Russian.
 
 ## Why
 
@@ -17,7 +17,7 @@ Agents grade their own homework. They report "all tests pass" when nothing ran, 
 | A model says | Studio does |
 |---|---|
 | "Tests pass" | Runs the project's tests itself, before and after the change |
-| "Looks good" | Sends the work to a different model and requires an answer to every serious remark |
+| "Looks good" | Sends the work to a different model and requires an answer to every serious finding |
 | "I fixed the tests" | Re-runs the original tests against the new code and asks you if they fail |
 | "Done", with failing tests | Refuses the verdict and returns the work |
 
@@ -46,6 +46,7 @@ Studio uses the sign-in these programs already have and never asks for API keys.
 - **Fixes code** in any folder or Git project. It finds unittest, pytest, Node and npm tests on its own.
 - **Checks a finished text**: paste an answer from any assistant, and another model finds the errors and returns a corrected version.
 - **Runs by itself or step by step.** Auto works within the permissions of the project. Manual shows every outgoing text and every write first.
+- **Speaks two languages.** The first page follows your browser, the link at the bottom left switches between English and Russian. Models answer in the language of the task.
 - **Survives trouble.** Stop kills the whole process tree. After a crash finished stages are kept, and nothing is sent twice. If a plan runs out, Studio names the return date and offers another model.
 
 ## How it works
@@ -57,7 +58,7 @@ flowchart LR
   W --> R1[Studio runs tests]
   R1 --> R[Model B reviews]
   R --> D{Decision}
-  D -- "failed tests or an open remark" --> W
+  D -- "failed tests or an open finding" --> W
   D -- accepted --> P[Atomic write to the project]
   P --> E[Report with evidence]
 ```
@@ -74,6 +75,7 @@ The project folder is touched only at the end: all files or none, and only if yo
 | `profiles.py` | Permissions of a project and their digest |
 | `studio.py`, `server.py` | Durable job store, idempotent launch, local HTTP |
 | `ui/words.js` | Turns recorded facts into plain sentences |
+| `i18n.py`, `ui/ru.json` | One dictionary for the server and the page |
 
 ## Safety
 
@@ -93,7 +95,7 @@ The suite starts real processes: it kills the server in the middle of a call, ch
 - Tests run only on macOS, where the system sandbox is available. On Linux Studio works but says that tests were not run. Windows is not supported.
 - Codex CLI does not report which model answered, so Studio shows the requested name and says so.
 - Models that only propose text can change up to 20 files per task, within a 48,000 character packet.
-- Interface language is Russian.
+- Texts of a finished task (reasons, notes, the report) stay in the language they were written in.
 
 ## License
 

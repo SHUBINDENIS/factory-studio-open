@@ -14,6 +14,7 @@ import stat
 import subprocess
 
 from . import util
+from .i18n import tr
 
 FILE = "folders.json"
 MAX_FILES = 4000
@@ -34,17 +35,17 @@ def check(path):
     """A project folder, not a whole disk or the home folder."""
     path = Path(path).expanduser()
     if not path.is_absolute():
-        raise ValueError("Нужен полный путь к папке")
+        raise ValueError(tr("A full path to the folder is required"))
     path = Path(os.path.normpath(path))
     if path.is_symlink() or not path.is_dir():
-        raise ValueError("Папка не найдена")
+        raise ValueError(tr("The folder was not found"))
     path, home = path.resolve(), Path.home().resolve()
     roots = [home, Path(__file__).resolve().parent]
     if any(root == path or path in root.parents for root in roots):
-        raise ValueError("Это слишком большая область. Выбери папку одного проекта внутри неё")
+        raise ValueError(tr("This area is too large. Choose the folder of one project inside it"))
     inner = path.relative_to(home).parts if home in path.parents else path.parts[1:]
     if any(p.startswith(".") for p in inner) or (home in path.parents and inner[0] == "Library") or path.parts[1] in ("System", "Library", "bin", "sbin", "usr", "etc", "dev", "proc", "sys", "boot"):
-        raise ValueError("Служебные папки системы не подходят для проекта")
+        raise ValueError(tr("System folders cannot be used as a project"))
     return path
 
 
@@ -92,7 +93,7 @@ def snapshot(root, keep=False, skipped=None):
             continue
         total += len(data)
         if len(items) >= MAX_FILES or total > MAX_TOTAL:
-            raise ValueError(f"В папке больше {MAX_FILES} файлов или {MAX_TOTAL // 1_000_000} МБ. Выбери вложенную папку проекта")
+            raise ValueError(tr("The folder has more than {0} files or {1} MB. Choose a nested project folder", MAX_FILES, MAX_TOTAL // 1_000_000))
         items[name] = dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data), **({"data": data} if keep else {}))
     return items
 
@@ -136,7 +137,7 @@ def scan(root):
 def load(read):
     data = read(FILE, {})
     if not isinstance(data, dict):
-        raise ValueError("Список папок повреждён")
+        raise ValueError(tr("The list of folders is damaged"))
     return data
 
 
@@ -150,14 +151,14 @@ def add(items, path):
 def pick():
     """The native macOS dialog. Returns None when the user cancels it."""
     if os.sys.platform != "darwin":
-        raise ValueError("Выбор папки в окне доступен на Mac. Вставь путь к папке")
-    script = 'tell current application to activate\nPOSIX path of (choose folder with prompt "Папка проекта для Factory Studio")'
+        raise ValueError(tr("The folder dialog is available on a Mac. Paste the path instead"))
+    script = tr('tell current application to activate\nPOSIX path of (choose folder with prompt "Project folder for Factory Studio")')
     try:
         res = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError):
-        raise ValueError("Не удалось открыть окно выбора. Вставь путь к папке") from None
+        raise ValueError(tr("The folder dialog could not be opened. Paste the path instead")) from None
     if res.returncode:
         if "-128" in res.stderr:
             return None
-        raise ValueError("Не удалось открыть окно выбора. Вставь путь к папке")
+        raise ValueError(tr("The folder dialog could not be opened. Paste the path instead"))
     return res.stdout.strip()

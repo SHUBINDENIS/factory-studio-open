@@ -5,11 +5,13 @@ from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import re
 import secrets
 import socket
 from urllib.parse import urlsplit
 
 from . import __version__, providers, runner, util
+from .i18n import current, table, tr, use
 
 UI = Path(__file__).with_name("ui")
 TYPES = {".js": "text/javascript", ".css": "text/css"}
@@ -34,7 +36,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status, body, kind="application/json"):
-        data = json.dumps(body, ensure_ascii=False).encode() if kind == "application/json" else body
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
         for name, value in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"),
                             ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Content-Security-Policy", POLICY)):
@@ -53,40 +55,47 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         if not self.local(self.headers.get("Host", "")):
-            return self.reply(403, dict(error="Factory Studio доступна только на локальном адресе"))
+            return self.reply(403, dict(error=tr("Factory Studio is available only at its local address")))
         if path == "/":
-            page = (UI / "studio.html").read_text(encoding="utf-8")
-            for name, value in (("TOKEN", self.server.token), ("VERSION", __version__), ("NOTICE", self.server.notice)):
+            wanted, studio = self.headers.get("Accept-Language", ""), self.server.studio
+            if wanted and not studio.language_chosen:
+                # The first page decides for this start. Two browsers must not switch the language back and forth.
+                studio.language_chosen = True
+                use("ru" if wanted.lower().startswith("ru") else "en")
+            page = re.sub(r"\{\{(.+?)\}\}", lambda m: escape(tr(m[1])), (UI / "studio.html").read_text(encoding="utf-8"))
+            for name, value in (("TOKEN", self.server.token), ("VERSION", __version__), ("NOTICE", tr(self.server.notice)), ("LANGUAGE", current())):
                 page = page.replace(f"__FACTORY_{name}__", escape(value))
             return self.reply(200, page.encode(), "text/html")
         if path == "/api/check":
             return self.reply(200, dict(providers=providers.status()))
+        if path == "/assets/language.js":
+            return self.reply(200, f"const LANGUAGE={json.dumps(dict(code=current(), table=table()), ensure_ascii=False)};".encode(), "text/javascript")
         asset = UI / path.removeprefix("/assets/")
         if path.startswith("/assets/") and "/" not in path.removeprefix("/assets/") and asset.suffix in TYPES and asset.is_file():
             return self.reply(200, asset.read_bytes(), TYPES[asset.suffix])
-        self.reply(404, dict(error="Нет такой страницы"))
+        self.reply(404, dict(error=tr("There is no such page")))
 
     def do_POST(self):
         origin, token = self.headers.get("Origin"), self.headers.get("X-Factory-Token", "")
         if (not self.local(self.headers.get("Host", "")) or (origin is not None and not self.local(origin))
                 or not token.isascii() or not secrets.compare_digest(token, self.server.token)):
-            return self.reply(403, dict(error="Обнови страницу: Studio перезапускалась", code="TOKEN"))
+            return self.reply(403, dict(error=tr("Refresh the page: Studio was restarted"), code="TOKEN"))
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if urlsplit(self.path).path != "/api" or not 0 < length <= MAX_BODY:
-                return self.reply(400, dict(error="Некорректный запрос"))
+                return self.reply(400, dict(error=tr("Invalid request")))
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
-                raise ValueError("Некорректный запрос")
+                raise ValueError(tr("Invalid request"))
             self.reply(200, self.server.studio.request(body))
         except runner.Duplicate as exc:
             self.reply(409, dict(error=str(exc), code="DUPLICATE", id=exc.job_id))
         except (ValueError, util.Blocked) as exc:
-            self.reply(400, dict(error=str(exc)))
+            self.reply(400, dict(error=str(exc), code=getattr(exc, "code", None)))
         except (KeyError, TypeError):
-            self.reply(400, dict(error="Некорректный запрос"))
+            self.reply(400, dict(error=tr("Invalid request")))
         except OSError:
-            self.reply(500, dict(error="Не удалось прочитать или записать файл"))
+            self.reply(500, dict(error=tr("A file could not be read or written")))
 
 
 def free_port(preferred):

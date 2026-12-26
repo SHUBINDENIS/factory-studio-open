@@ -16,20 +16,21 @@ import tempfile
 import time
 
 from . import places, procs, util
+from .i18n import tr
 
 SANDBOX = "/usr/bin/sandbox-exec"
 ESCAPES = ("/usr/bin/security", "/bin/launchctl", "/usr/bin/open", "/usr/bin/osascript", "/usr/bin/sudo", "/usr/bin/at", "/usr/bin/crontab")
 TIMEOUT = 120
 TAIL = 1600
 KINDS = {
-    "syntax": "Синтаксис Python, без запуска кода",
-    "unittest": "Тесты Python, unittest",
-    "pytest": "Тесты Python, pytest",
-    "node": "Тесты Node",
-    "npm": "Тесты проекта, npm test",
+    "syntax": "Python syntax, without running the code",
+    "unittest": "Python tests, unittest",
+    "pytest": "Python tests, pytest",
+    "node": "Node tests",
+    "npm": "Project tests, npm test",
 }
-LABELS = {"passed": "пройдено", "failed": "не пройдено", "timeout": "истекло время", "no_tests": "тесты не найдены",
-          "unavailable": "не запускалось"}
+LABELS = {"passed": "passed", "failed": "failed", "timeout": "timed out", "no_tests": "no tests found",
+          "unavailable": "not run"}
 
 
 def quote(path):
@@ -72,15 +73,15 @@ def counts(kind, text):
 def syntax(files):
     names = [n for n in files if n.endswith(".py")]
     if not names:
-        return result("syntax", "no_tests", detail="Файлов Python нет")
+        return result("syntax", "no_tests", detail=tr("No Python files"))
     broken = []
     for name in names:
         try:
             compile(files[name]["data"], name, "exec", dont_inherit=True)
         except (SyntaxError, ValueError) as exc:
-            broken.append(f"{name}: {exc.__class__.__name__}, строка {getattr(exc, 'lineno', '?')}")
+            broken.append(tr("{0}: {1}, line {2}", name, exc.__class__.__name__, getattr(exc, 'lineno', '?')))
     return result("syntax", "failed" if broken else "passed", int(bool(broken)),
-                  detail="\n".join(broken) or f"Проверено файлов: {len(names)}")
+                  detail="\n".join(broken) or tr("Files checked: {0}", len(names)))
 
 
 def command(kind, files, origin):
@@ -128,8 +129,8 @@ def sandbox_ready():
 def public_paths(text):
     # Known roots first: their names may contain spaces, which the generic pattern cannot follow.
     for root in (Path(__file__).resolve().parent, Path.home()):
-        text = text.replace(str(root), "[локальный путь]")
-    text = re.sub(r"(?:/private)?/(?:Users|home|var/folders)/[^\s\"'`,:)|]+", "[локальный путь]", text)
+        text = text.replace(str(root), tr("[local path]"))
+    text = re.sub(r"(?:/private)?/(?:Users|home|var/folders)/[^\s\"'`,:)|]+", tr("[local path]"), text)
     return re.sub(r"/Library/Frameworks/[^\s\"',:)]+/", "", text)
 
 
@@ -146,12 +147,12 @@ def run_one(kind, files, timeout, origin=None):
     if kind == "syntax":
         return syntax(files)
     if not sandbox_ready():
-        return result(kind, "unavailable", detail="Нет изолированной среды macOS. Код без изоляции не запускается")
+        return result(kind, "unavailable", detail=tr("The macOS sandbox is not available. Code is never run without isolation"))
     cmd, readable = command(kind, files, origin)
     if not cmd:
-        return result(kind, "unavailable", detail="Node не найден")
+        return result(kind, "unavailable", detail=tr("Node is not installed"))
     if kind == "node" and len(cmd) == 2:
-        return result(kind, "no_tests", 0, detail="Файлов тестов нет")
+        return result(kind, "no_tests", 0, detail=tr("No test files"))
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="factory-check-", ignore_cleanup_errors=True) as temp:
         work = Path(temp).resolve() / "copy"
@@ -168,17 +169,17 @@ def run_one(kind, files, timeout, origin=None):
             res = procs.run([SANDBOX, "-p", policy(work, readable), *cmd], cwd=work, env=env, text=True,
                             encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
-            return result(kind, "timeout", None, time.monotonic() - start, f"Проверка не закончилась за {timeout} с")
+            return result(kind, "timeout", None, time.monotonic() - start, tr("The check did not finish in {0} s", timeout))
         raw = res.stdout + "\n" + res.stderr
         text, seconds = public(raw, work), time.monotonic() - start
     if re.search(r"No module named pytest\b", raw):
-        return result(kind, "unavailable", None, seconds, "pytest не установлен")
+        return result(kind, "unavailable", None, seconds, tr("pytest is not installed"))
     # Python 3.12+ and pytest use code 5 for "no tests"; older unittest says so only in the text.
     if res.returncode == 5 or (kind == "unittest" and re.search(r"^Ran 0 tests", raw, re.M)):
         return result(kind, "no_tests", res.returncode, seconds, text)
     library = missing_library(raw, files) if res.returncode else None
     if library:
-        return result(kind, "unavailable", res.returncode, seconds, f"Нет библиотеки {library}. Установи зависимости проекта: Studio использует его .venv и node_modules.\n{text}")
+        return result(kind, "unavailable", res.returncode, seconds, tr("The library {0} is missing. Install the project's dependencies: Studio uses its .venv and node_modules.\n{1}", library, text))
     return result(kind, "passed" if res.returncode == 0 else "failed", res.returncode, seconds, text, counts(kind, raw))
 
 

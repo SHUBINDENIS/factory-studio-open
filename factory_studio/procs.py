@@ -14,6 +14,8 @@ import subprocess
 import threading
 import time
 
+from .i18n import tr
+
 POLL = 0.2
 GRACE = 3.0
 _local = threading.local()
@@ -23,7 +25,7 @@ class Cancelled(RuntimeError):
     """The user stopped the run. Whatever the CLI printed before that is kept."""
 
     def __init__(self, stdout=""):
-        super().__init__("Вызов остановлен")
+        super().__init__(tr("The call was stopped"))
         self.stdout = stdout
 
 

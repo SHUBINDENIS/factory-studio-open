@@ -10,7 +10,8 @@ import re
 import uuid
 
 SECRET = re.compile(r"(?i)(sk-[a-z0-9_-]{12,}|bearer\s+[a-z0-9._-]{12,}|(?:anthropic|openai|gh|github|aws)_[a-z0-9_]*\s*=\s*\S+)")
-LIMIT = ("rate limit", "rate_limit", "too many requests", "http 429", "status 429", "error 429", "quota", "usage limit", "overloaded", "credit balance", "лимит")
+LIMIT = ("rate limit", "rate_limit", "too many requests", "http 429", "status 429", "error 429", "quota", "usage limit", "overloaded", "credit balance",
+         "plan's limit", "лимит")  # The last two are Studio's own words in both languages.
 
 
 class Blocked(RuntimeError):

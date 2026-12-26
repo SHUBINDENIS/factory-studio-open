@@ -10,24 +10,27 @@ import subprocess
 import sys
 import time
 
-OFF = ("**Это демонстрация, модели отключены.** Настоящего ответа здесь не будет.\n\nЧтобы увидеть весь путь работы, открой «Новая задача» → «Посмотреть на примере». "
-       "Для настоящих ответов запусти `factory-studio` без `--demo`.")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from factory_studio.i18n import tr  # noqa: E402
+
+OFF = ("**This is a demo, the models are off.** There is no real answer here.\n\nTo see the whole path of a task, open “New task” → “See an example”. "
+       "For real answers run `factory-studio` without `--demo`.")
 BROKEN = "def divide(a, b):\n    if b == 0:\n        return 0\n    return a / b\n"
-FIXED = 'def divide(a, b):\n    if b == 0:\n        raise ValueError("Деление на ноль")\n    return a / b\n'
+FIXED = 'def divide(a, b):\n    if b == 0:\n        raise ValueError("Division by zero")\n    return a / b\n'
 
 
-DATES = '''"""Даты для месячных отчётов."""
+DATES = '''"""Dates for monthly reports."""
 from calendar import monthrange
 from datetime import date
 
 
 def last_day(year, month):
-    """Последний день месяца."""
+    """The last day of the month."""
     return date(year, month, monthrange(year, month)[1])
 
 
 def next_report(day):
-    """Дата следующего отчёта: последний день следующего месяца."""
+    """Date of the next report: the last day of the following month."""
 %s    return last_day(day.year, day.month + 1)
 '''
 SAMPLE = {False: DATES % "", True: DATES % "    if day.month == 12:\n        return last_day(day.year + 1, 1)\n"}
@@ -45,59 +48,59 @@ def answer(prompt, folder):
     data = body(prompt)
     second = bool(data.get("correction") or (data.get("context") or {}).get("correction") or data.get("earlier_findings"))
     sample = "dates.py" in prompt
-    if sample and "Ты принимаешь работу" in prompt:
+    if sample and '"decision":"PASS' in prompt:
         rows = data.get("findings") or []
         if rows and not second:
-            return dict(decision="REVISE", fix="Обработай декабрь: следующий отчёт приходится на 31 января следующего года.",
-                        resolutions=[dict(id=f["id"], action="open", why="Тест test_next_report_in_december не проходит") for f in rows])
-        return dict(decision="PASS", result="Нашёл две ошибки в `dates.py`.\n\n1. **Високосный февраль.** Число дней бралось из фиксированного списка. Теперь его считает календарь.\n"
-                    "2. **Декабрь.** Следующий месяц получал номер 13. Теперь отчёт переходит на январь следующего года.\n\nТесты не менялись.",
-                    resolutions=[dict(id=f["id"], action="fixed", why="Декабрь переходит на январь, тест проходит") for f in rows])
-    if sample and "Найди ошибки, которые меняют результат" in prompt:
-        return dict(summary="Правка верна для февраля и декабря.", findings=[]) if second else dict(summary="Февраль исправлен, декабрь нет.", findings=[dict(
-            severity="blocking", quote="day.month + 1", problem="В декабре функция запросит месяц 13 и упадёт", fix="Перейти на январь следующего года", check="Тест test_next_report_in_december")])
-    if "Ты принимаешь работу" in prompt:
+            return dict(decision="REVISE", fix=tr("Handle December: the next report falls on 31 January of the following year."),
+                        resolutions=[dict(id=f["id"], action="open", why=tr("The test test_next_report_in_december fails")) for f in rows])
+        return dict(decision="PASS", result=tr("Found two mistakes in `dates.py`.\n\n1. **Leap February.** The number of days came from a fixed list. Now the calendar computes it.\n"
+                    "2. **December.** The following month became number 13. Now the report moves to January of the next year.\n\nThe tests were not changed."),
+                    resolutions=[dict(id=f["id"], action="fixed", why=tr("December moves to January, the test passes")) for f in rows])
+    if sample and '"findings":[{"severity"' in prompt:
+        return dict(summary=tr("The edit is right for February and December."), findings=[]) if second else dict(summary=tr("February is fixed, December is not."), findings=[dict(
+            severity="blocking", quote="day.month + 1", problem=tr("In December the function asks for month 13 and crashes"), fix=tr("Move to January of the next year"), check=tr("The test test_next_report_in_december"))])
+    if '"decision":"PASS' in prompt:
         rows = data.get("findings") or []
-        if any(f["severity"] == "blocking" for f in rows) and not second and "[упрямая приёмка]" not in data["task"]:
-            return dict(decision="REVISE", fix="При b = 0 выбрасывай ValueError, не возвращай 0.",
-                        resolutions=[dict(id=f["id"], action="open", why="Подтверждается тестом") for f in rows])
-        return dict(decision="PASS", result="Функция divide при делении на ноль выбрасывает ValueError. Остальное поведение не изменилось."
-                    if data.get("evidence") else OFF,
-                    resolutions=[dict(id=f["id"], action="fixed", why="Учтено в итоговой версии") for f in rows])
-    if "Найди ошибки, которые меняют результат" in prompt:
+        if any(f["severity"] == "blocking" for f in rows) and not second and "[stubborn]" not in data["task"]:
+            return dict(decision="REVISE", fix=tr("When b = 0 raise ValueError, do not return 0."),
+                        resolutions=[dict(id=f["id"], action="open", why=tr("Confirmed by a test")) for f in rows])
+        return dict(decision="PASS", result=tr("The function divide raises ValueError on division by zero. Nothing else changed.")
+                    if data.get("evidence") else tr(OFF),
+                    resolutions=[dict(id=f["id"], action="fixed", why=tr("Addressed in the final version")) for f in rows])
+    if '"findings":[{"severity"' in prompt:
         if data.get("evidence") and not second:
-            return dict(summary="Есть ошибка, меняющая результат.", findings=[dict(
-                severity="blocking", quote="return 0", problem="Деление на ноль скрывается нулём вместо ошибки",
-                fix="Выбросить ValueError", check="Тест test_zero")])
-        return dict(summary="Ошибок, меняющих результат, не найдено.", findings=[])
-    if "Ты исполнитель: измени файлы" in prompt:
+            return dict(summary=tr("There is a mistake that changes the result."), findings=[dict(
+                severity="blocking", quote="return 0", problem=tr("Division by zero is hidden behind a zero instead of an error"),
+                fix=tr("Raise ValueError"), check=tr("The test test_zero"))])
+        return dict(summary=tr("No mistakes that change the result were found."), findings=[])
+    if '"updated":"' in prompt:
         if sample:
-            return dict(summary="Исправил расчёт последнего дня месяца.", files=[dict(path="dates.py", updated=SAMPLE[second])])
-        return dict(summary="Добавил явную обработку деления на ноль.", files=[dict(path="calc.py", updated=FIXED if second else BROKEN)])
+            return dict(summary=tr("Corrected the calculation of the last day of the month."), files=[dict(path="dates.py", updated=tr(SAMPLE[second]))])
+        return dict(summary=tr("Added explicit handling of division by zero."), files=[dict(path="calc.py", updated=tr(FIXED) if second else BROKEN)])
     if folder:
         if (folder / "dates.py").exists():
-            (folder / "dates.py").write_text(SAMPLE[second], encoding="utf-8")
-            return "Исправлен расчёт последнего дня месяца в dates.py."
-        (folder / "calc.py").write_text(FIXED if second else BROKEN, encoding="utf-8")
-        return "Добавил обработку деления на ноль в calc.py. Поведение для других значений не менял."
-    return OFF
+            (folder / "dates.py").write_text(tr(SAMPLE[second]), encoding="utf-8")
+            return tr("Corrected the calculation of the last day of the month in dates.py.")
+        (folder / "calc.py").write_text(tr(FIXED) if second else BROKEN, encoding="utf-8")
+        return tr("Added handling of division by zero in calc.py. Other values behave as before.")
+    return tr(OFF)
 
 
 def main():
     kind, prompt = sys.argv[1], sys.stdin.read()
     if kind == "antigravity":
         prompt = json.loads(prompt)["message"]["content"]
-    if "[нет доступа]" in prompt and kind == "claude":
+    if "[no access]" in prompt and kind == "claude":
         print(json.dumps(dict(is_error=True, result="usage limit reached")))
         return 1
     native = kind == "codex" and "workspace-write" in sys.argv
-    if "[долго]" in prompt:
+    if "[slow]" in prompt:
         # A grandchild in its own session: stopping only the direct child would leave it running.
         code = "import time,pathlib,sys\nfor i in range(600):\n pathlib.Path(sys.argv[1]).write_text(str(i));time.sleep(.1)"
         beat = os.environ.get("FACTORY_DEMO_BEAT") or os.path.join(os.getcwd(), "beat.txt")
         subprocess.Popen([sys.executable, "-c", code, beat], start_new_session=True)
         if native:
-            Path("calc.py").write_text("сломано на полпути", encoding="utf-8")
+            Path("calc.py").write_text("broken halfway", encoding="utf-8")
         time.sleep(60)
     time.sleep(float(os.environ.get("FACTORY_DEMO_DELAY", "0")))
     text = answer(prompt, Path.cwd() if native else None)

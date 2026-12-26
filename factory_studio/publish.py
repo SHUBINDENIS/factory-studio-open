@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 from . import profiles, runner, util
+from .i18n import tr
 
 TIMEOUT = 120
 
@@ -24,16 +25,16 @@ def remote_url(repo):
 def plan(job, reports):
     target = (job.get("profile") or {}).get("github")
     if not target:
-        raise ValueError("В профиле этого запуска GitHub не разрешён")
+        raise ValueError(tr("GitHub is not allowed in this project"))
     if job["status"] != "done" or not job.get("report"):
-        raise ValueError("Публиковать можно только принятый результат с локальным отчётом")
+        raise ValueError(tr("Only an accepted result with a local report can be published"))
     profiles.github(target)
     text = (reports / job["id"] / "report.md").read_text(encoding="utf-8")
     if util.sha256_text(text) != job["report"]["sha256"]:
-        raise ValueError("Отчёт на диске изменился после завершения запуска. Публикация остановлена")
+        raise ValueError(tr("The report on disk changed after the task ended. Publishing was stopped"))
     warnings = runner.sensitive(text)
     if runner.SECRET.search(text):
-        raise ValueError("В отчёте есть текст, похожий на ключ доступа. Публикация остановлена")
+        raise ValueError(tr("The report contains text that looks like an access key. Publishing was stopped"))
     path = f"factory-reports/{job['id']}.md"
     row = dict(repo=target["repo"], base=target["base"], branch=target["branch"], path=path, text=text, warnings=warnings,
                message="Factory Studio report: " + re.sub(r"\s+", " ", job["title"])[:60])
@@ -48,7 +49,7 @@ def git(args, cwd):
         res = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=cwd, env=env, capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise ValueError("GitHub не ответил вовремя. Проверь ветку на GitHub перед повтором") from None
+        raise ValueError(tr("GitHub did not answer in time. Check the branch on GitHub before trying again")) from None
     if res.returncode:
         raise ValueError("Git: " + util.redact_secrets((res.stderr or res.stdout).strip())[-300:])
     return res.stdout.strip()
@@ -58,11 +59,11 @@ def push(job, reports, ticket):
     """Commit the report to the agreed branch without force and verify the remote afterwards."""
     row = plan(job, reports)
     if ticket != row["ticket"]:
-        raise ValueError("План публикации изменился. Проверь его заново")
+        raise ValueError(tr("The publishing plan changed. Check it again"))
     url = remote_url(row["repo"])
     for key in ("user.name", "user.email"):
         if subprocess.run(["git", "config", "--global", "--get", key], capture_output=True).returncode:
-            raise ValueError(f"В Git не задан автор коммитов ({key}). Ничего не отправлено. Задай его: git config --global {key} …")
+            raise ValueError(tr("Git has no commit author ({0}). Nothing was sent. Set it: git config --global {1} …", key, key))
     with tempfile.TemporaryDirectory(prefix="factory-publish-") as temp:
         listed = git(["ls-remote", "--heads", url, "refs/heads/" + row["branch"]], temp)
         start = row["branch"] if listed else row["base"]
@@ -72,7 +73,7 @@ def push(job, reports, ticket):
             git(["checkout", "--quiet", "-b", row["branch"]], clone)
         target = clone / row["path"]
         if any(p.is_symlink() for p in (target, target.parent)):
-            raise ValueError("Путь отчёта в репозитории является ссылкой. Публикация остановлена")
+            raise ValueError(tr("The report path in the repository is a link. Publishing was stopped"))
         target.parent.mkdir(exist_ok=True)
         target.write_text(row["text"], encoding="utf-8", newline="\n")
         git(["add", "--", row["path"]], clone)
@@ -82,6 +83,6 @@ def push(job, reports, ticket):
         git(["push", "--quiet", "origin", f"HEAD:refs/heads/{row['branch']}"], clone)
         remote = git(["ls-remote", "--heads", url, "refs/heads/" + row["branch"]], temp).split()
     if not remote or remote[0] != commit:
-        raise ValueError("Отправка не подтвердилась: ветка на GitHub указывает на другой коммит")
+        raise ValueError(tr("The push was not confirmed: the branch on GitHub points to another commit"))
     return dict(repo=row["repo"], branch=row["branch"], path=row["path"], commit=commit, at=util.now_iso(),
                 url=f"https://github.com/{row['repo']}/blob/{commit}/{row['path']}")
