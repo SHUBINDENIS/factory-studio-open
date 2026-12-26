@@ -717,6 +717,26 @@ class T(unittest.TestCase):
             self.assertEqual(row["status"], "passed", row["detail"])
             self.assertFalse(outside.exists())
 
+    def test_studio_installed_in_a_virtual_environment_can_run_tests(self):
+        """The usual pip install: the environment lies in a folder that the sandbox closes."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(root / "env")], check=True, timeout=60)
+            (root / "project").mkdir()
+            (root / "project" / "test_a.py").write_text("import unittest\nclass A(unittest.TestCase):\n def test_a(self): pass\n")
+            code = "import sys, json; from pathlib import Path; from factory_studio import checks; print(json.dumps(checks.run(Path(sys.argv[1]), ['unittest'])))"
+            out = subprocess.run([str(root / "env" / "bin" / "python"), "-B", "-c", code, str(root / "project")], capture_output=True, text=True, timeout=60,
+                                 env=dict(os.environ, PYTHONPATH=str(Path(checks.__file__).parents[1])))
+            row = json.loads(out.stdout or "[{}]")[0]
+            self.assertEqual((row.get("status"), row.get("counts")), ("passed", [1, 1]), out.stderr or row["detail"])
+
+    def test_python_that_cannot_start_is_not_a_failed_test(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(checks, "command", return_value=(["/usr/bin/false", "-m", "unittest"], set())):
+            (Path(temp) / "test_a.py").write_text("")
+            rows = checks.run(Path(temp), ["unittest"])
+        self.assertEqual((rows[0]["status"], checks.verdict(rows)), ("unavailable", "none"))
+        self.assertIn("does not start", rows[0]["detail"])
+
     def test_missing_tests_and_hangs_are_not_success(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)

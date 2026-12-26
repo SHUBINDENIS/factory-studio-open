@@ -297,6 +297,7 @@
 "Project “{0}” is connected": "Проект «{0}» подключён",
 "Public web search works only through Codex and without a project folder": "Публичный веб-поиск доступен только через Codex и без рабочей папки",
 "Publishing needs a separate working branch, not the main one": "Для публикации нужна отдельная рабочая ветка, не основная",
+"Python does not start in the sandbox, the tests were not run.\n{0}": "Python не запускается в песочнице, тесты не выполнялись.\n{0}",
 "Python syntax, without running the code": "Синтаксис Python, без запуска кода",
 "Python tests, pytest": "Тесты Python, pytest",
 "Python tests, unittest": "Тесты Python, unittest",

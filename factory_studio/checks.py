@@ -87,7 +87,8 @@ def syntax(files):
 def command(kind, files, origin):
     """Command and extra readable folders. The project's own libraries are used when it has them."""
     if kind in ("unittest", "pytest"):
-        python, readable = Path(sys.executable), {Path(sys.executable).resolve().parents[1], Path(sys.base_prefix).resolve()}
+        # Studio itself may be installed in a virtual environment: both the environment and its base Python are needed.
+        python, readable = Path(sys.executable), {Path(sys.executable).resolve().parents[1], Path(sys.base_prefix).resolve(), Path(sys.prefix).resolve()}
         for name in (".venv", "venv") if origin else ():
             own = origin / name / "bin" / "python"
             if own.exists():
@@ -165,9 +166,15 @@ def run_one(kind, files, timeout, origin=None):
             (work / "node_modules").symlink_to(origin / "node_modules")
         env = {"PATH": f"{Path(cmd[0]).parent}:/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work), "LANG": "en_US.UTF-8", "CI": "1",
                "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONNOUSERSITE": "1", "NO_COLOR": "1"}
+        box = [SANDBOX, "-p", policy(work, readable)]
         try:
-            res = procs.run([SANDBOX, "-p", policy(work, readable), *cmd], cwd=work, env=env, text=True,
-                            encoding="utf-8", errors="replace", timeout=timeout)
+            if kind in ("unittest", "pytest"):
+                # An interpreter that cannot start says nothing about the code. No project code runs here.
+                probe = procs.run([*box, cmd[0], "-I", "-c", "pass"], cwd=work, env=env, text=True, encoding="utf-8", errors="replace", timeout=min(timeout, 60))
+                if probe.returncode:
+                    return result(kind, "unavailable", probe.returncode, time.monotonic() - start,
+                                  tr("Python does not start in the sandbox, the tests were not run.\n{0}", public(probe.stderr, work)))
+            res = procs.run([*box, *cmd], cwd=work, env=env, text=True, encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             return result(kind, "timeout", None, time.monotonic() - start, tr("The check did not finish in {0} s", timeout))
         raw = res.stdout + "\n" + res.stderr
