@@ -31,7 +31,7 @@ def model_name(job, step):
     return tr("{0}: {1} answered", entry['label'], reported) if reported else tr("{0}: {1} was requested, the provider did not name the model", entry['label'], entry['model'])
 
 
-def markdown(job, label, stats):
+def markdown(job, label, stats, alone):
     folder = bool(job["workspace_key"])
     out = [f"# {job['title']}", "", f"**{label}**" + (f". {job['reason']}" if job.get("reason") else ""), ""]
     out += [tr("## Task"), "", job["task"], "", *[tr("Clarified by the user: {0}\n", r) for r in job.get("requests", [])], tr("## Result"), "", job["result"] or tr("There is no final text."), ""]
@@ -53,6 +53,8 @@ def markdown(job, label, stats):
         else:
             out += [tr("Not run. The conclusion rests only on the models' opinion."), ""]
     out += [tr("## Review findings and answers"), ""]
+    if alone:
+        out += [tr(" One model did the work and checked it, there was no independent check.").strip(), ""]
     if job["findings"]:
         out += table([tr("No."), tr("Severity"), tr("Finding"), tr("Answer"), tr("Reason")],
                      [(f["id"], f["severity"], f["problem"], tr(ACTION[f["action"]]), f["why"]) for f in job["findings"]])
@@ -72,11 +74,12 @@ def markdown(job, label, stats):
 
 def write(root, job, tree, audit):
     """Rewrite the report of this run. Returns names relative to the reports folder."""
-    from .runner import OUTCOMES, outcome
+    from .runner import OUTCOMES, Engine, outcome
     folder = root / job["id"]
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     chunks, stats = edits.diff(tree, audit, job["changes"]) if job["changes"] else ([], [])
-    text = util.redact_secrets(checks.public_paths(markdown(job, tr(OUTCOMES[outcome(job)][0]), stats)))
+    alone = any(s["role"] == "review" and s["status"] == "done" for s in job["steps"]) and not Engine.independent(job)
+    text = util.redact_secrets(checks.public_paths(markdown(job, tr(OUTCOMES[outcome(job)][0]), stats, alone)))
     util.atomic_write_text(folder / "report.md", text)
     names = ["report.md", "manifest.json"]
     if chunks:

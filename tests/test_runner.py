@@ -113,6 +113,11 @@ class TextRuns(Base):
         job = self.wait(self.launch(self.profile(team="claude")))
         self.assertEqual({c[0] for c in self.calls}, {"claude"})
         self.assertEqual(job["outcome"], "accepted_self")
+        # The report is what other people see: it must say the same as the page.
+        self.assertIn("there was no independent check", self.act("report", job)["text"])
+        self.script = ["Draft", CLEAN, PASS]
+        job = self.wait(self.launch(self.profile(), task="Another"))
+        self.assertNotIn("no independent check", self.act("report", job)["text"])
 
     def test_manual_waits_for_every_transfer(self):
         self.script = ["Draft", CLEAN, PASS]
